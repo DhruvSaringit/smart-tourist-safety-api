@@ -1,0 +1,422 @@
+d<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Risk Heatmap Viewer</title>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <link
+      rel="stylesheet"
+      href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    />
+    <style>
+      body {
+        font-family: Arial, sans-serif;
+        margin: 0;
+        padding: 20px;
+        background-color: #f5f5f5;
+      }
+      .container {
+        max-width: 1200px;
+        margin: 0 auto;
+        background: white;
+        border-radius: 8px;
+        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+        overflow: hidden;
+      }
+      .header {
+        background: #2c3e50;
+        color: white;
+        padding: 20px;
+        text-align: center;
+      }
+      .controls {
+        padding: 20px;
+        border-bottom: 1px solid #eee;
+        background: #f8f9fa;
+      }
+      .form-group {
+        margin-bottom: 15px;
+      }
+      label {
+        display: block;
+        margin-bottom: 5px;
+        font-weight: bold;
+      }
+      input,
+      select {
+        width: 100%;
+        padding: 8px;
+        border: 1px solid #ddd;
+        border-radius: 4px;
+        box-sizing: border-box;
+      }
+      .form-row {
+        display: flex;
+        gap: 15px;
+      }
+      .form-row .form-group {
+        flex: 1;
+      }
+      button {
+        background: #3498db;
+        color: white;
+        padding: 10px 20px;
+        border: none;
+        border-radius: 4px;
+        cursor: pointer;
+        font-size: 16px;
+      }
+      button:hover {
+        background: #2980b9;
+      }
+      button:disabled {
+        background: #bdc3c7;
+        cursor: not-allowed;
+      }
+      #map {
+        height: 500px;
+        width: 100%;
+      }
+      .info-panel {
+        padding: 20px;
+        background: #f8f9fa;
+        border-top: 1px solid #eee;
+      }
+      .stats {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+        gap: 15px;
+        margin-bottom: 20px;
+      }
+      .stat-card {
+        background: white;
+        padding: 15px;
+        border-radius: 4px;
+        border-left: 4px solid #3498db;
+      }
+      .stat-value {
+        font-size: 24px;
+        font-weight: bold;
+        color: #2c3e50;
+      }
+      .stat-label {
+        color: #7f8c8d;
+        font-size: 14px;
+      }
+      .legend {
+        display: flex;
+        gap: 20px;
+        flex-wrap: wrap;
+        align-items: center;
+      }
+      .legend-item {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .legend-color {
+        width: 20px;
+        height: 20px;
+        border-radius: 3px;
+      }
+      .loading {
+        text-align: center;
+        padding: 20px;
+        color: #7f8c8d;
+      }
+      .error {
+        background: #e74c3c;
+        color: white;
+        padding: 15px;
+        border-radius: 4px;
+        margin: 10px 0;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <div class="header">
+        <h1>Risk Heatmap Viewer</h1>
+        <p>Visualize tourist safety risk data for Northeast India</p>
+      </div>
+
+      <div class="controls">
+        <div class="form-row">
+          <div class="form-group">
+            <label for="minLat">Min Latitude</label>
+            <input type="number" id="minLat" value="26.0" step="0.1" />
+          </div>
+          <div class="form-group">
+            <label for="maxLat">Max Latitude</label>
+            <input type="number" id="maxLat" value="26.3" step="0.1" />
+          </div>
+          <div class="form-group">
+            <label for="minLon">Min Longitude</label>
+            <input type="number" id="minLon" value="91.6" step="0.1" />
+          </div>
+          <div class="form-group">
+            <label for="maxLon">Max Longitude</label>
+            <input type="number" id="maxLon" value="92.0" step="0.1" />
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="gridSize">Grid Size (km)</label>
+            <input
+              type="number"
+              id="gridSize"
+              value="2"
+              min="0.5"
+              max="20"
+              step="0.5"
+            />
+          </div>
+          <div class="form-group">
+            <label for="apiUrl">API URL</label>
+            <input type="text" id="apiUrl" value="http://localhost:8000" />
+          </div>
+          <div class="form-group">
+            <label>&nbsp;</label>
+            <button onclick="loadHeatmap()" id="loadBtn">Load Heatmap</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="map"></div>
+
+      <div class="info-panel">
+        <div id="loading" class="loading" style="display: none">
+          Loading heatmap data...
+        </div>
+
+        <div id="error" class="error" style="display: none"></div>
+
+        <div id="stats" class="stats" style="display: none">
+          <div class="stat-card">
+            <div class="stat-value" id="totalCells">0</div>
+            <div class="stat-label">Total Cells</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-value" id="avgRisk">0</div>
+            <div class="stat-label">Avg Risk Score</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-value" id="maxRisk">0</div>
+            <div class="stat-label">Max Risk Score</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-value" id="gridSize">0</div>
+            <div class="stat-label">Grid Size (km)</div>
+          </div>
+        </div>
+
+        <div class="legend">
+          <div class="legend-item">
+            <div class="legend-color" style="background: #00ff00"></div>
+            <span>Low Risk (0-2)</span>
+          </div>
+          <div class="legend-item">
+            <div class="legend-color" style="background: #ffff00"></div>
+            <span>Medium Risk (2-5)</span>
+          </div>
+          <div class="legend-item">
+            <div class="legend-color" style="background: #ff8800"></div>
+            <span>High Risk (5-10)</span>
+          </div>
+          <div class="legend-item">
+            <div class="legend-color" style="background: #ff0000"></div>
+            <span>Very High Risk (10+)</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      let map;
+      let heatmapLayer;
+
+      // Initialize map
+      function initMap() {
+        map = L.map("map").setView([26.15, 91.8], 10);
+
+        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+          attribution: "© OpenStreetMap contributors",
+        }).addTo(map);
+      }
+
+      // Load heatmap data from API
+      async function loadHeatmap() {
+        const loading = document.getElementById("loading");
+        const error = document.getElementById("error");
+        const stats = document.getElementById("stats");
+        const loadBtn = document.getElementById("loadBtn");
+
+        // Show loading state
+        loading.style.display = "block";
+        error.style.display = "none";
+        stats.style.display = "none";
+        loadBtn.disabled = true;
+
+        try {
+          // Get form values
+          const requestData = {
+            region_bounds: {
+              min_lat: parseFloat(document.getElementById("minLat").value),
+              max_lat: parseFloat(document.getElementById("maxLat").value),
+              min_lon: parseFloat(document.getElementById("minLon").value),
+              max_lon: parseFloat(document.getElementById("maxLon").value),
+            },
+            grid_size_km: parseFloat(document.getElementById("gridSize").value),
+            time_range_hours: 24,
+            include_weather: true,
+            include_incidents: true,
+            include_tourist_density: true,
+          };
+
+          const apiUrl = document.getElementById("apiUrl").value;
+          const response = await fetch(
+            `${apiUrl}/api/v1/risk-heatmap/visualize`,
+            {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify(requestData),
+            }
+          );
+
+          if (!response.ok) {
+            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+          }
+
+          const data = await response.json();
+
+          // Clear existing heatmap
+          if (heatmapLayer) {
+            map.removeLayer(heatmapLayer);
+          }
+
+          // Add new heatmap
+          addHeatmapToMap(data);
+
+          // Update statistics
+          updateStatistics(data);
+
+          // Hide loading, show stats
+          loading.style.display = "none";
+          stats.style.display = "grid";
+        } catch (err) {
+          console.error("Error loading heatmap:", err);
+          error.textContent = `Error: ${err.message}`;
+          error.style.display = "block";
+          loading.style.display = "none";
+        } finally {
+          loadBtn.disabled = false;
+        }
+      }
+
+      // Add heatmap data to map
+      function addHeatmapToMap(data) {
+        const features = data.features || [];
+        const bounds = data.metadata?.bounds;
+
+        // Create feature group for heatmap
+        heatmapLayer = L.featureGroup();
+
+        // Add each feature as a polygon
+        features.forEach((feature) => {
+          const coords = feature.geometry.coordinates[0];
+          const props = feature.properties;
+
+          // Convert coordinates to Leaflet format
+          const latLngs = coords.map((coord) => [coord[1], coord[0]]);
+
+          // Always determine color based on risk score (override API color if needed)
+          const riskScore = props.risk_score || 0;
+          let cellColor;
+          if (riskScore <= 2) {
+            cellColor = "#00ff00"; // Green
+          } else if (riskScore <= 5) {
+            cellColor = "#ffff00"; // Yellow
+          } else if (riskScore <= 10) {
+            cellColor = "#ff8800"; // Orange
+          } else {
+            cellColor = "#ff0000"; // Red
+          }
+
+          // Debug logging
+          console.log(
+            `Risk Score: ${props.risk_score}, Color: ${cellColor}, Risk Level: ${props.risk_level}`
+          );
+
+          // Create polygon with risk-based styling
+          const polygon = L.polygon(latLngs, {
+            color: cellColor,
+            weight: 1,
+            opacity: 0.8,
+            fillColor: cellColor,
+            fillOpacity: 0.6,
+          });
+
+          // Add popup with risk information
+          const popupContent = `
+                    <div style="min-width: 200px;">
+                        <h4>Risk Information</h4>
+                        <p><strong>Risk Score:</strong> ${props.risk_score}</p>
+                        <p><strong>Risk Level:</strong> ${props.risk_level}</p>
+                        <p><strong>Location:</strong> ${props.center_lat.toFixed(
+                          4
+                        )}, ${props.center_lon.toFixed(4)}</p>
+                        <hr>
+                        <h5>Risk Components:</h5>
+                        <p>Incident Risk: ${props.incident_risk}</p>
+                        <p>Weather Risk: ${props.weather_risk}</p>
+                        <p>Density Risk: ${props.density_risk}</p>
+                        <p>Terrain Risk: ${props.terrain_risk}</p>
+                    </div>
+                `;
+
+          polygon.bindPopup(popupContent);
+          heatmapLayer.addLayer(polygon);
+        });
+
+        // Add to map
+        map.addLayer(heatmapLayer);
+
+        // Fit map to bounds if available
+        if (bounds) {
+          const mapBounds = [
+            [bounds.south, bounds.west],
+            [bounds.north, bounds.east],
+          ];
+          map.fitBounds(mapBounds);
+        } else if (features.length > 0) {
+          // Fit to feature bounds
+          map.fitBounds(heatmapLayer.getBounds());
+        }
+      }
+
+      // Update statistics display
+      function updateStatistics(data) {
+        const metadata = data.metadata || {};
+        const visualization = metadata.visualization || {};
+
+        document.getElementById("totalCells").textContent =
+          metadata.total_cells || 0;
+        document.getElementById("avgRisk").textContent =
+          visualization.avg_risk_score || 0;
+        document.getElementById("maxRisk").textContent =
+          visualization.max_risk_score || 0;
+        document.getElementById("gridSize").textContent =
+          metadata.grid_size_km || 0;
+      }
+
+      // Initialize map when page loads
+      document.addEventListener("DOMContentLoaded", function () {
+        initMap();
+      });
+    </script>
+  </body>
+</html>
